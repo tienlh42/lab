@@ -1,7 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from catalog.models import Carrier, Place, Vehicle
@@ -10,75 +10,29 @@ from trips.models import Seat, Trip, TripSeatInventory
 
 
 class Command(BaseCommand):
-    help = "Seed catalog + trips sample data (~20 rows) for local MVP testing."
+    help = "Seed trips models (Seat, Trip, TripSeatInventory)."
 
     def handle(self, *args, **options):
-        now = timezone.now()
+        required_carriers = ["VNR", "VNA"]
+        required_places = ["SGN", "HAN", "DAD", "SGA"]
+        required_vehicles = ["SE1", "SE2", "VN-A321-01", "VN-A321-02"]
 
-        carriers_data = [
-            {"code": "VNR", "name": "Vietnam Railways", "transport_type": TransportType.TRAIN},
-            {"code": "VNA", "name": "Vietnam Airlines", "transport_type": TransportType.FLIGHT},
-        ]
-        places_data = [
-            {"code": "SGN", "name": "Tan Son Nhat Airport", "city": "Ho Chi Minh", "country": "Vietnam"},
-            {"code": "HAN", "name": "Noi Bai Airport", "city": "Ha Noi", "country": "Vietnam"},
-            {"code": "DAD", "name": "Da Nang Airport", "city": "Da Nang", "country": "Vietnam"},
-            {"code": "SGA", "name": "Sai Gon Station", "city": "Ho Chi Minh", "country": "Vietnam"},
-        ]
+        missing_carriers = [code for code in required_carriers if not Carrier.objects.filter(code=code).exists()]
+        missing_places = [code for code in required_places if not Place.objects.filter(code=code).exists()]
+        missing_vehicles = [code for code in required_vehicles if not Vehicle.objects.filter(code=code).exists()]
+
+        if missing_carriers or missing_places or missing_vehicles:
+            raise CommandError(
+                "Missing catalog seed data. Run `python manage.py seed_catalog_models` first. "
+                f"missing_carriers={missing_carriers}, missing_places={missing_places}, missing_vehicles={missing_vehicles}"
+            )
 
         inserted = 0
+        now = timezone.now()
 
-        carriers = {}
-        for item in carriers_data:
-            _, created = Carrier.objects.update_or_create(code=item["code"], defaults=item)
-            carriers[item["code"]] = Carrier.objects.get(code=item["code"])
-            inserted += int(created)
-
-        places = {}
-        for item in places_data:
-            _, created = Place.objects.update_or_create(code=item["code"], defaults=item)
-            places[item["code"]] = Place.objects.get(code=item["code"])
-            inserted += int(created)
-
-        vehicles_data = [
-            {
-                "carrier": carriers["VNR"],
-                "code": "SE1",
-                "name": "Reunification Express SE1",
-                "transport_type": TransportType.TRAIN,
-            },
-            {
-                "carrier": carriers["VNR"],
-                "code": "SE2",
-                "name": "Reunification Express SE2",
-                "transport_type": TransportType.TRAIN,
-            },
-            {
-                "carrier": carriers["VNA"],
-                "code": "VN-A321-01",
-                "name": "Airbus A321 #01",
-                "transport_type": TransportType.FLIGHT,
-            },
-            {
-                "carrier": carriers["VNA"],
-                "code": "VN-A321-02",
-                "name": "Airbus A321 #02",
-                "transport_type": TransportType.FLIGHT,
-            },
-        ]
-
-        vehicles = {}
-        for item in vehicles_data:
-            vehicle, created = Vehicle.objects.update_or_create(
-                carrier=item["carrier"],
-                code=item["code"],
-                defaults={
-                    "name": item["name"],
-                    "transport_type": item["transport_type"],
-                },
-            )
-            vehicles[item["code"]] = vehicle
-            inserted += int(created)
+        vehicles = {code: Vehicle.objects.get(code=code) for code in required_vehicles}
+        carriers = {code: Carrier.objects.get(code=code) for code in required_carriers}
+        places = {code: Place.objects.get(code=code) for code in required_places}
 
         seats_data = [
             {"vehicle": vehicles["SE1"], "seat_number": "A01", "coach": "C1", "seat_class": SeatClass.SOFT_SLEEPER},
@@ -181,13 +135,10 @@ class Command(BaseCommand):
             )
             inserted += int(created)
 
-        self.stdout.write(self.style.SUCCESS(f"Seeding done. Newly inserted rows: {inserted}."))
+        self.stdout.write(self.style.SUCCESS(f"Trips seeding done. Newly inserted rows: {inserted}."))
         self.stdout.write(
-            "Counts => carriers=%s, places=%s, vehicles=%s, seats=%s, trips=%s, inventories=%s"
+            "Counts => seats=%s, trips=%s, inventories=%s"
             % (
-                Carrier.objects.count(),
-                Place.objects.count(),
-                Vehicle.objects.count(),
                 Seat.objects.count(),
                 Trip.objects.count(),
                 TripSeatInventory.objects.count(),
