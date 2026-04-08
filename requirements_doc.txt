@@ -1,0 +1,567 @@
+1. Mục tiêu hệ thống
+
+Hệ thống cho phép người dùng:
+
+tìm kiếm chuyến tàu / chuyến bay
+xem giá vé và hạng ghế
+chọn hành trình, hành khách, chỗ ngồi
+đặt giữ chỗ
+thanh toán
+nhận vé điện tử
+đổi / hủy vé theo chính sách
+theo dõi trạng thái booking
+
+Hệ thống phải hỗ trợ:
+
+nhiều nhà cung cấp vận chuyển
+đồng bộ tồn ghế theo thời gian thực hoặc gần thời gian thực
+xử lý thanh toán an toàn
+chịu tải cao ở giờ cao điểm
+dễ mở rộng thêm bus / ferry / hotel sau này
+2. Các service chính trong kiến trúc microservices
+2.1 API Gateway
+Chức năng
+Điểm vào duy nhất cho web/mobile/admin
+Routing request đến đúng service
+Authentication delegation
+Rate limiting
+Request/response aggregation
+Logging, tracing, correlation id
+Requirements
+Hỗ trợ JWT/OAuth2
+Giới hạn số request theo IP/user
+Retry có kiểm soát với downstream service
+Timeout rõ ràng cho từng route
+Centralized error format
+Versioning API: /api/v1/...
+2.2 Identity & Access Service
+Chức năng
+Đăng ký / đăng nhập
+Quản lý user profile
+Phân quyền user/admin/operator/support
+MFA/OTP nếu cần
+Requirements
+Hỗ trợ email/phone/social login
+JWT access token + refresh token
+Quản lý session/device
+Password hashing mạnh
+RBAC cho backoffice
+Audit log cho login, logout, lock account
+Dữ liệu chính
+User
+Role
+Permission
+Session
+OTP / MFA challenge
+2.3 Customer Profile Service
+Chức năng
+Quản lý hồ sơ khách hàng
+Lưu passenger profiles để đặt vé nhanh
+Lưu thông tin giấy tờ tùy thân
+Requirements
+Một user có nhiều passenger profile
+Hỗ trợ người lớn / trẻ em / em bé
+Lưu passport/ID info theo chuẩn mã hóa
+Cho phép đánh dấu passenger thường dùng
+Đồng bộ loyalty id nếu có
+Dữ liệu chính
+Customer
+PassengerProfile
+ContactInfo
+DocumentInfo
+2.4 Search & Availability Service
+Chức năng
+Tìm chuyến tàu / chuyến bay
+Kiểm tra chỗ trống
+Tính lịch trình nối chuyến nếu có
+Trả về fare options theo điều kiện tìm kiếm
+Requirements
+Search theo:
+điểm đi / điểm đến
+ngày đi / ngày về
+one-way / round-trip
+số lượng hành khách
+loại phương tiện: train / flight
+cabin/class
+Hỗ trợ filter:
+giá
+giờ khởi hành
+số điểm dừng
+hãng bay / nhà tàu
+thời lượng
+Kết quả phải có:
+itinerary
+seat/class availability
+fare
+baggage/rules cơ bản với flight
+coach/berth/class info với train
+Cache kết quả ngắn hạn để giảm tải
+Có chiến lược chống stale data
+Dữ liệu chính
+SearchRequest
+Itinerary
+Segment
+FareQuote
+AvailabilitySnapshot
+2.5 Inventory / Seat Management Service
+Chức năng
+Quản lý tồn ghế / chỗ
+Hold seat tạm thời
+Release hold khi timeout
+Đồng bộ với provider
+Requirements
+Hỗ trợ seat map cho flight nếu provider có
+Hỗ trợ coach/berth/seat cho train
+Hold inventory theo TTL
+Chống overbooking do race condition
+Idempotency khi create hold
+Atomic reservation nếu nhiều segment
+Reconcile định kỳ với provider
+Dữ liệu chính
+SeatInventory
+SeatMap
+HoldReservation
+InventoryLock
+AllocationRecord
+2.6 Pricing & Fare Rule Service
+Chức năng
+Tính giá vé
+Áp dụng phụ phí, thuế, phí dịch vụ
+Tính giá cho từng loại passenger
+Áp dụng coupon/promotion
+Requirements
+Tách riêng base fare, taxes, surcharges, service fee
+Hỗ trợ dynamic pricing từ provider
+Fare rule rõ ràng:
+đổi vé
+hoàn vé
+no-show
+baggage
+boarding conditions
+Multi-currency nếu cần
+Quote có thời hạn hiệu lực
+Lưu price breakdown phục vụ đối soát
+Dữ liệu chính
+Fare
+FareRule
+PriceQuote
+TaxFee
+Promotion
+CouponRedemption
+2.7 Booking Service
+Chức năng
+Tạo booking
+Lưu thông tin hành trình, hành khách, contact
+Điều phối quy trình đặt vé
+Chuyển trạng thái booking
+Requirements
+Trạng thái booking rõ ràng, ví dụ:
+CREATED
+HOLDING
+PENDING_PAYMENT
+CONFIRMED
+TICKETED
+FAILED
+CANCELLED
+EXPIRED
+REFUND_PENDING
+REFUNDED
+Hỗ trợ idempotency key cho create booking
+Lưu booking snapshot để tránh thay đổi dữ liệu nguồn
+Tạo booking reference / PNR nội bộ
+Saga/orchestration cho flow nhiều bước
+Timeout tự động nếu chưa thanh toán
+Retry an toàn cho step gọi provider
+Dữ liệu chính
+Booking
+BookingItem
+BookingPassenger
+BookingSegment
+BookingContact
+BookingStatusHistory
+2.8 Payment Service
+Chức năng
+Khởi tạo thanh toán
+Tích hợp cổng payment
+Xử lý callback/webhook
+Refund toàn phần / một phần
+Requirements
+Hỗ trợ nhiều payment methods:
+thẻ
+e-wallet
+bank transfer
+QR payment
+Webhook verification
+Idempotent callback handling
+Mapping trạng thái payment rõ ràng:
+INITIATED
+PENDING
+SUCCESS
+FAILED
+CANCELLED
+REFUNDED
+PCI-sensitive data không lưu trực tiếp nếu không cần
+Lưu transaction log đầy đủ
+Hỗ trợ partial refund
+Dữ liệu chính
+PaymentOrder
+PaymentTransaction
+PaymentMethod
+RefundTransaction
+WebhookEvent
+2.9 Ticketing / Fulfillment Service
+Chức năng
+Xuất vé điện tử sau khi booking confirmed
+Nhận ticket number / PNR từ provider
+Sinh e-ticket / itinerary receipt
+Gửi vé cho khách
+Requirements
+Hỗ trợ flight e-ticket và train ticket
+Lưu ticket metadata
+Generate PDF/QR nếu business cần
+Retry phát hành vé khi provider timeout
+Tách biệt trạng thái booking confirmed và ticket issued
+Có cơ chế manual re-issue từ admin khi lỗi
+Dữ liệu chính
+Ticket
+ETicketDocument
+ProviderPNR
+FulfillmentJob
+2.10 Provider Integration Service
+Chức năng
+Kết nối hãng bay, GDS, railway operator, OTA partner
+Chuẩn hóa dữ liệu trả về
+Ẩn khác biệt giữa từng provider
+Requirements
+Adapter pattern cho từng provider
+Mapping chuẩn nội bộ:
+station/airport code
+fare class
+seat class
+baggage/rules
+Retry + circuit breaker
+Timeout riêng từng provider
+Log request/response có masking
+Handle provider-specific error codes
+Hỗ trợ sandbox / production config
+Dữ liệu chính
+ProviderConfig
+ProviderRequestLog
+ProviderResponseLog
+ProviderMapping
+SyncJob
+2.11 Notification Service
+Chức năng
+Gửi email / SMS / push notification
+Gửi booking confirmation, payment result, ticket issued, cancellation, reminder
+Requirements
+Asynchronous processing qua queue
+Template theo ngôn ngữ
+Retry nếu gửi lỗi
+Track delivery status
+Hỗ trợ event-driven notification
+Opt-in / opt-out rule nếu cần
+Dữ liệu chính
+NotificationTemplate
+NotificationMessage
+DeliveryStatus
+CommunicationPreference
+2.12 Cancellation / Reschedule Service
+Chức năng
+Hủy vé
+Đổi vé / đổi lịch
+Tính penalty / refund eligibility
+Requirements
+Rule engine theo provider/fare class
+Pre-check xem booking có được đổi/hủy không
+Tính phí đổi/hủy
+Sinh thêm payment/refund nếu chênh lệch
+Lưu audit đầy đủ
+Support partial cancel cho nhiều passenger nếu business cho phép
+Dữ liệu chính
+CancellationRequest
+RescheduleRequest
+ChangeFee
+RefundPolicyEvaluation
+2.13 Review / Support / Case Service
+Chức năng
+Quản lý ticket hỗ trợ
+Khiếu nại thanh toán
+Hỗ trợ đổi/hủy thủ công
+Xử lý sự cố check-in/boarding
+Requirements
+Gắn ticket với booking/payment/ticket
+SLA theo loại issue
+Assignment cho agent
+Comment nội bộ và comment gửi khách
+Attachment support
+Audit trail
+Dữ liệu chính
+SupportCase
+CaseComment
+CaseAttachment
+CaseAssignment
+2.14 Admin / Backoffice Service
+Chức năng
+Quản trị booking
+Quản trị provider config
+Quản trị promotion/rules
+Xem đối soát và dashboard vận hành
+Requirements
+Search booking mạnh theo:
+booking code
+PNR
+ticket number
+phone
+email
+passenger name
+Manual override có audit
+Dashboard booking/payment/refund
+Quản lý role cho operator/support/finance
+2.15 Reporting & Analytics Service
+Chức năng
+Báo cáo kinh doanh và vận hành
+Báo cáo conversion funnel
+Báo cáo payment failure, provider error, cancellation rate
+Requirements
+Gần realtime hoặc batch theo SLA
+Export CSV/Excel
+Theo dimension:
+ngày
+route
+provider
+channel
+payment method
+train vs flight
+Không query trực tiếp DB OLTP nặng trong giờ cao điểm
+3. Các domain module nghiệp vụ chính
+
+Nếu bạn muốn chia theo module nghiệp vụ thay vì service, thì có thể gom như sau:
+
+Module Search
+tìm kiếm chuyến đi
+filter/sort
+availability
+fare preview
+Module Booking
+giữ chỗ
+nhập thông tin hành khách
+xác nhận booking
+timeout booking
+Module Payment
+tạo giao dịch
+callback/webhook
+refund
+Module Ticketing
+phát hành vé
+e-ticket
+QR/PDF
+resend ticket
+Module Journey Management
+lịch trình
+segment
+route
+station/airport master data
+Module Passenger Management
+passenger profile
+document validation
+special requests
+Module Provider Integration
+GDS/airline/railway API adapters
+mapping
+sync
+Module Customer Care
+notification
+support case
+complaint
+Module Admin
+operator tools
+reconciliation
+monitoring dashboard
+4. Luồng nghiệp vụ chính
+4.1 Luồng đặt vé cơ bản
+User search chuyến đi
+Hệ thống trả availability + fare
+User chọn chuyến
+Hệ thống tạo price quote / hold
+User nhập passenger info
+Booking service tạo booking pending
+Payment service tạo payment order
+User thanh toán
+Payment webhook báo success
+Booking service confirm booking
+Ticketing service phát hành vé
+Notification service gửi vé
+4.2 Luồng hủy vé
+User gửi request cancel
+Cancellation service kiểm tra rule
+Tính penalty/refund
+Xác nhận hủy
+Provider cancel ticket
+Payment service refund nếu có
+Notification gửi kết quả
+4.3 Luồng đổi vé
+User chọn chuyến mới
+System check eligibility
+Tính chênh lệch + phí đổi
+Thanh toán thêm hoặc hoàn tiền
+Reissue ticket
+Gửi itinerary mới
+5. Các entity chính trong toàn hệ thống
+User
+Customer
+PassengerProfile
+SearchRequest
+Itinerary
+Segment
+Availability
+Fare
+FareRule
+Booking
+BookingPassenger
+BookingSegment
+SeatHold
+PaymentOrder
+PaymentTransaction
+Ticket
+Refund
+CancellationRequest
+RescheduleRequest
+ProviderPNR
+Notification
+AuditLog
+6. Yêu cầu phi chức năng
+Hiệu năng
+Search response nhanh, mục tiêu thường dưới 2–5 giây tùy provider
+Booking/payment phải có timeout rõ ràng
+Hệ thống chịu được peak traffic theo campaign/holiday
+Khả năng mở rộng
+Scale độc lập cho Search, Booking, Payment, Notification
+Dùng queue cho các tác vụ async
+Tách read-heavy service khỏi write-heavy service
+Độ tin cậy
+Retry có giới hạn
+Circuit breaker với provider ngoài
+Dead-letter queue cho event lỗi
+Idempotency cho booking/payment/webhook
+Bảo mật
+Mã hóa dữ liệu nhạy cảm
+JWT/OAuth2
+Secret management
+Audit log cho thao tác nhạy cảm
+PII masking trong log
+Quan sát hệ thống
+Structured logging
+Distributed tracing
+Metrics:
+search latency
+booking success rate
+payment success rate
+ticket issue rate
+provider error rate
+7. Các integration bên ngoài cần tính đến
+Với flight
+Airline API / GDS
+Airport master data
+Baggage/seat selection service
+Payment gateway
+Email/SMS provider
+Với train
+Railway operator API
+Seat/coach inventory API
+Station timetable API
+Payment gateway
+QR validation system
+8. Rule nghiệp vụ quan trọng
+Giá hiển thị lúc search có thể khác giá lúc confirm nếu quote hết hạn
+Hold seat phải tự expire
+Một payment success không được tạo nhiều ticket
+Webhook payment phải idempotent
+Booking confirmed chưa chắc đã ticketed ngay
+Chỉ cho đổi/hủy theo fare rules và trạng thái hành trình
+Không cho book nếu passenger info thiếu document bắt buộc
+Round-trip cần validate outbound/inbound logic
+Multi-passenger booking phải xử lý atomic hoặc rollback rõ ràng
+9. Gợi ý tách service theo mức thực tế
+Cách tách vừa phải, dễ làm
+api-gateway
+auth-service
+search-service
+booking-service
+payment-service
+ticketing-service
+notification-service
+provider-integration-service
+admin-service
+Cách tách sâu hơn khi hệ thống lớn
+inventory-service
+pricing-service
+customer-profile-service
+cancellation-service
+reporting-service
+support-service
+10. MVP nên có gì trước
+
+Nếu làm bản đầu, mình khuyên MVP gồm:
+
+Auth
+Search
+Booking
+Payment
+Ticketing
+Notification
+Provider Integration
+Admin basic
+
+Các phần để phase 2:
+
+loyalty
+promotion phức tạp
+reschedule nâng cao
+multi-provider auto compare
+advanced analytics
+support case workflow
+11. Mẫu format requirement cho từng service
+
+Bạn có thể viết theo mẫu này:
+
+Service Name: Booking Service
+Mục tiêu
+
+Quản lý vòng đời booking từ lúc tạo đến lúc hoàn tất hoặc hủy.
+
+Chức năng
+tạo booking
+cập nhật thông tin hành khách
+giữ chỗ
+xác nhận booking
+hủy booking timeout
+Input
+itinerary_id
+passengers
+contact_info
+quote_id
+idempotency_key
+Output
+booking_code
+booking_status
+hold_expired_at
+payment_reference
+Business Rules
+quote hết hạn thì không cho confirm
+seat hold chỉ giữ trong X phút
+payment success mới chuyển confirmed
+Dữ liệu quản lý
+booking
+booking_passengers
+booking_segments
+booking_status_history
+Tích hợp
+pricing-service
+inventory-service
+payment-service
+ticketing-service
+NFR
+idempotent create booking
+timeout 3s cho internal sync calls
+event publish khi status thay đổi

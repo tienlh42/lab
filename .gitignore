@@ -6,3 +6,15 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 staticfiles/
+
+
+# Celery
+celerybeat-schedule
+celerybeat-schedule.*
+celerybeat.pid
+
+# Celery result backend local files
+celery_results.sqlite3
+celery_results.sqlite3-*
+
+

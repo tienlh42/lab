@@ -20,6 +20,13 @@ INSTALLED_APPS = [
     "rest_framework",
     "core",
     "users",
+    "catalog",
+    "trips",
+    "bookings",
+    "payments",
+    "ticketing",
+    "integrations",
+    "audit",
 ]
 
 MIDDLEWARE = [
@@ -96,3 +103,5 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*"),
     },
 }
+
+
